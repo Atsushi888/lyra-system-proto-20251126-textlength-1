@@ -1,90 +1,130 @@
 from __future__ import annotations
-from typing import Any, Dict, List, Optional, Tuple
 
-# === LLMAI Base =============================================================
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
 
+
+@dataclass
 class LLMAI:
     """
-    各 LLM を共通インターフェイスで扱うための基底クラス。
+    1つの LLM エージェント（gpt51 / grok / gemini / hermes / mythomax / psyfighter など）
+    を表すベースクラス。
+
+    - name:   論理名（"gpt51", "mythomax", ...）
+    - family: モデル系統名（"gpt-5.1", "openrouter-mythomax" など）
+    - modes:  参加モード（["all"] or ["normal","erotic","debate"] など）
+    - enabled: そのエージェントを有効にするか
+    - weight: JudgeAI 側での重み付け用ヒント（今後拡張予定）
     """
+
+    name: str
+    family: str
+    modes: List[str] = field(default_factory=lambda: ["all"])
+    enabled: bool = True
+    weight: float = 1.0
 
     def __init__(
         self,
         name: str,
         family: str,
-        modes: List[str] = None,
+        modes: Optional[List[str]] = None,
         enabled: bool = True,
-        temperature: float = 0.7,
-        top_p: float = 1.0,
+        weight: float = 1.0,
     ) -> None:
         self.name = name
         self.family = family
-        self.modes = modes or ["all"]
-        self.enabled = enabled
-        self.temperature = temperature
-        self.top_p = top_p
+        self.modes = [m.lower() for m in (modes or ["all"])]
+        self.enabled = bool(enabled)
+        self.weight = float(weight)
 
-    # ---- 参加判定 ----
-    def should_answer(self, mode: str) -> bool:
+    # -------------------------------------------------
+    # 参加可否判定
+    # -------------------------------------------------
+    def should_answer(self, judge_mode: str) -> bool:
+        """
+        現在の judge_mode に対して、このエージェントが参加すべきかどうか。
+        """
         if not self.enabled:
             return False
+
         if "all" in self.modes:
             return True
-        return mode in self.modes
 
-    # ---- 呼び出し ----
+        mode_key = (judge_mode or "normal").lower()
+        return mode_key in self.modes
+
+    # -------------------------------------------------
+    # 実際の呼び出し（サブクラスで実装）
+    # -------------------------------------------------
     def call(
         self,
         messages: List[Dict[str, str]],
-        **kwargs: Any
-    ) -> Tuple[str, Optional[Dict[str, Any]]]:
+        **kwargs: Any,
+    ):
+        """
+        サブクラスで実装必須。
+        戻り値は (text, usage_dict_or_None) 想定。
+        """
         raise NotImplementedError
 
+    # -------------------------------------------------
+    # メタ情報
+    # -------------------------------------------------
+    def get_props(self) -> Dict[str, Any]:
+        return {
+            "name": self.name,
+            "family": self.family,
+            "modes": list(self.modes),
+            "enabled": self.enabled,
+            "weight": self.weight,
+        }
 
-# === レジストリ ==============================================================
 
-_LLM_REGISTRY: Dict[str, LLMAI] = {}
+# ===========================================================
+# エージェント生成ファクトリ
+# ===========================================================
 
-
-def register_llm_ai(ai: LLMAI) -> None:
-    _LLM_REGISTRY[ai.name] = ai
-
-
-def get_llm_registry() -> Dict[str, LLMAI]:
-    return _LLM_REGISTRY
-
-
-# === 初期ロード（必要に応じて動的構成） =========================================
-
-def init_default_llm_registry() -> Dict[str, LLMAI]:
+def build_default_llm_agents() -> Dict[str, LLMAI]:
     """
-    デバッグ用構成：
-    gpt51 / grok / gemini / hermes_old / hermes_new を全て非参加。
-    MythoMax / Psyfighter のみ常時参加させる。
+    Lyra-System 標準の LLM エージェント群を生成する。
+
+    いまのテスト方針：
+      - gpt51 / grok / gemini / hermes(old/new) は「参加しない」
+      - MythoMax / Psyfighter だけ参加
     """
 
-    if _LLM_REGISTRY:
-        return _LLM_REGISTRY
-
-    # --- 既存 import ---
+    # ここで遅延 import して循環依存を避ける
     from actors.llm_adapters.gpt51_ai import GPT51AI
     from actors.llm_adapters.grok_ai import GrokAI
     from actors.llm_adapters.gemini_ai import GeminiAI
     from actors.llm_adapters.hermes_old_ai import HermesOldAI
     from actors.llm_adapters.hermes_new_ai import HermesNewAI
-
     from actors.llm_adapters.mythomax_ai import MythoMaxAI
     from actors.llm_adapters.psyfighter_ai import PsyfighterAI
 
-    # --- 非参加組 ---
-    register_llm_ai(GPT51AI(enabled=False, modes=["none"]))
-    register_llm_ai(GrokAI(enabled=False, modes=["none"]))
-    register_llm_ai(GeminiAI(enabled=False, modes=["none"]))
-    register_llm_ai(HermesOldAI(enabled=False, modes=["none"]))
-    register_llm_ai(HermesNewAI(enabled=False, modes=["none"]))
+    agents: Dict[str, LLMAI] = {
+        "gpt51": GPT51AI(),
+        "grok": GrokAI(),
+        "gemini": GeminiAI(),
+        "hermes": HermesOldAI(),
+        "hermes_new": HermesNewAI(),
+        "mythomax": MythoMaxAI(),
+        "psyfighter": PsyfighterAI(),
+    }
 
-    # --- 参加組（常時）---
-    register_llm_ai(MythoMaxAI())
-    register_llm_ai(PsyfighterAI())
+    # 🔧 現在のデバッグ方針：
+    #   - gpt51 / grok / gemini / hermes(old/new) は一旦「参加しない」
+    #   - MythoMax / Psyfighter だけで挙動を確認する
+    for key in ["gpt51", "grok", "gemini", "hermes", "hermes_new"]:
+        if key in agents:
+            agents[key].enabled = False
 
-    return _LLM_REGISTRY
+    # MythoMax / Psyfighter はクラス側デフォルト enabled=True のまま
+    return agents
+
+
+def get_default_llm_agents() -> Dict[str, LLMAI]:
+    """
+    既存コードから呼びやすいように別名も用意。
+    """
+    return build_default_llm_agents()
