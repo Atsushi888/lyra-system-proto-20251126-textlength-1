@@ -1,131 +1,90 @@
-# actors/llm_ai.py
 from __future__ import annotations
+from typing import Any, Dict, List, Optional, Tuple
 
-from typing import Any, Dict, List, Optional
-import os
-
-try:
-    import streamlit as st
-    _HAS_ST = True
-except Exception:
-    st = None  # type: ignore
-    _HAS_ST = False
-
+# === LLMAI Base =============================================================
 
 class LLMAI:
     """
-    各 LLM 用の共通ベースクラス。
-
-    - name:   論理名（"gpt51", "grok", "gemini", "hermes" など）
-    - family: ファミリ名（"gpt-5.1", "grok-2", "gemini-2.0", "hermes-2" など）
-    - modes:  参加モード（["normal"], ["erotic"], ["all"] など）
-    - enabled: 有効 / 無効
-    - env_keys: この AI が使う API キーの環境変数名リスト
-                （例: ["OPENAI_API_KEY"], ["GROK_API_KEY"] など）
+    各 LLM を共通インターフェイスで扱うための基底クラス。
     """
 
     def __init__(
         self,
-        *,
         name: str,
         family: str,
-        modes: List[str] | str = "all",
+        modes: List[str] = None,
         enabled: bool = True,
-        env_keys: Optional[List[str]] = None,
+        temperature: float = 0.7,
+        top_p: float = 1.0,
     ) -> None:
         self.name = name
         self.family = family
-
-        if isinstance(modes, str):
-            self.modes = [modes]
-        else:
-            self.modes = list(modes)
-
+        self.modes = modes or ["all"]
         self.enabled = enabled
-        self.env_keys = env_keys or []
+        self.temperature = temperature
+        self.top_p = top_p
 
-    # --------------------------------------------------
-    # 参加可否系
-    # --------------------------------------------------
+    # ---- 参加判定 ----
     def should_answer(self, mode: str) -> bool:
-        """
-        現在の judge_mode (=mode) で、この AI が回答に参加すべきか。
-        """
         if not self.enabled:
             return False
-
-        mode_key = (mode or "normal").lower()
-        # "all" が含まれていれば常に参加
-        lower_modes = [m.lower() for m in self.modes]
-        if "all" in lower_modes:
+        if "all" in self.modes:
             return True
+        return mode in self.modes
 
-        return mode_key in lower_modes
-
-    def has_api_key(self) -> bool:
-        """
-        必要な API キーが環境変数 or streamlit.secrets に
-        少なくとも 1 つは入っているかどうか。
-        env_keys が空なら True 扱い（ノーチェック）。
-        """
-        if not self.env_keys:
-            return True
-
-        for key in self.env_keys:
-            if os.getenv(key):
-                return True
-            if _HAS_ST and isinstance(st.secrets, dict) and st.secrets.get(key):
-                return True
-
-        return False
-
-    # --------------------------------------------------
-    # 実際の呼び出し（各サブクラスで実装）
-    # --------------------------------------------------
+    # ---- 呼び出し ----
     def call(
         self,
         messages: List[Dict[str, str]],
-        **kwargs: Any,
-    ) -> Any:
+        **kwargs: Any
+    ) -> Tuple[str, Optional[Dict[str, Any]]]:
         raise NotImplementedError
 
 
-class LLMAIRegistry:
+# === レジストリ ==============================================================
+
+_LLM_REGISTRY: Dict[str, LLMAI] = {}
+
+
+def register_llm_ai(ai: LLMAI) -> None:
+    _LLM_REGISTRY[ai.name] = ai
+
+
+def get_llm_registry() -> Dict[str, LLMAI]:
+    return _LLM_REGISTRY
+
+
+# === 初期ロード（必要に応じて動的構成） =========================================
+
+def init_default_llm_registry() -> Dict[str, LLMAI]:
     """
-    name -> LLMAI インスタンス を管理するレジストリ。
+    デバッグ用構成：
+    gpt51 / grok / gemini / hermes_old / hermes_new を全て非参加。
+    MythoMax / Psyfighter のみ常時参加させる。
     """
 
-    def __init__(self) -> None:
-        self._models: Dict[str, LLMAI] = {}
+    if _LLM_REGISTRY:
+        return _LLM_REGISTRY
 
-    def register(self, ai: LLMAI) -> None:
-        self._models[ai.name] = ai
+    # --- 既存 import ---
+    from actors.llm_adapters.gpt51_ai import GPT51AI
+    from actors.llm_adapters.grok_ai import GrokAI
+    from actors.llm_adapters.gemini_ai import GeminiAI
+    from actors.llm_adapters.hermes_old_ai import HermesOldAI
+    from actors.llm_adapters.hermes_new_ai import HermesNewAI
 
-    def get(self, name: str) -> Optional[LLMAI]:
-        return self._models.get(name)
+    from actors.llm_adapters.mythomax_ai import MythoMaxAI
+    from actors.llm_adapters.psyfighter_ai import PsyfighterAI
 
-    def all(self) -> Dict[str, LLMAI]:
-        # 呼び出し側で安心して弄れるようにコピーを返す
-        return dict(self._models)
+    # --- 非参加組 ---
+    register_llm_ai(GPT51AI(enabled=False, modes=["none"]))
+    register_llm_ai(GrokAI(enabled=False, modes=["none"]))
+    register_llm_ai(GeminiAI(enabled=False, modes=["none"]))
+    register_llm_ai(HermesOldAI(enabled=False, modes=["none"]))
+    register_llm_ai(HermesNewAI(enabled=False, modes=["none"]))
 
-    # --------------------------------------------------
-    # デフォルト構成（gpt51 / grok / gemini / hermes*)
-    # --------------------------------------------------
-    @classmethod
-    def create_default(cls) -> "LLMAIRegistry":
-        """
-        Lyra-System 標準の AI 構成でレジストリを組み立てる。
-        """
-        from actors.llm_adapters.gpt51_ai import GPT51AI
-        from actors.llm_adapters.grok_ai import GrokAI
-        from actors.llm_adapters.gemini_ai import GeminiAI
-        from actors.llm_adapters.hermes_old_ai import HermesOldAI
-        from actors.llm_adapters.hermes_new_ai import HermesNewAI
+    # --- 参加組（常時）---
+    register_llm_ai(MythoMaxAI())
+    register_llm_ai(PsyfighterAI())
 
-        reg = cls()
-        reg.register(GPT51AI())
-        reg.register(GrokAI())
-        reg.register(GeminiAI())
-        reg.register(HermesOldAI())
-        reg.register(HermesNewAI())
-        return reg
+    return _LLM_REGISTRY
