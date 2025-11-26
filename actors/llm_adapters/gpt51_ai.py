@@ -8,33 +8,34 @@ from openai import OpenAI, BadRequestError  # type: ignore
 
 from actors.llm_ai import LLMAI
 
-
+# 環境変数
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 GPT51_MODEL = os.getenv("GPT51_MODEL", "gpt-5.1")
+
+# デフォルトの最大出力トークン数
+DEFAULT_MAX_TOKENS = 650
 
 
 class GPT51AI(LLMAI):
     """
     gpt-5.1 用 LLMAI サブクラス。
     旧 LLMRouter.call_gpt51 のロジックをほぼそのまま内包する。
-
-    max_tokens をインスタンス側で持たせておき、
-    デフォルトでは「やや短め〜中くらい」の長さになるように調整する。
     """
 
-    def __init__(self, enabled: bool = True, max_tokens: int = 480) -> None:
+    def __init__(self, enabled: bool = True) -> None:
         super().__init__(
             name="gpt51",
             family="gpt-5.1",
-            modes=["all"],      # 全 judge_mode で参加
+            modes=["all"],       # 全 judge_mode で参加
             enabled=enabled,
         )
         self._client: Optional[OpenAI] = (
             OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
         )
-        # ★ デフォルトの最大トークン数（必要ならレジストリ側から上書き可能）
-        self._max_tokens = int(max_tokens)
 
+    # --------------------------------------------------
+    # usage 抽出
+    # --------------------------------------------------
     @staticmethod
     def _extract_usage(resp: Any) -> Dict[str, Any]:
         usage: Dict[str, Any] = {}
@@ -46,6 +47,9 @@ class GPT51AI(LLMAI):
             }
         return usage
 
+    # --------------------------------------------------
+    # 実際の呼び出し
+    # --------------------------------------------------
     def call(
         self,
         messages: List[Dict[str, str]],
@@ -56,8 +60,10 @@ class GPT51AI(LLMAI):
 
         temperature = float(kwargs.pop("temperature", 0.7))
         top_p = float(kwargs.pop("top_p", 1.0))
-        # ★ kwargs に max_tokens が来ていれば優先、それが無ければ self._max_tokens
-        max_tokens = int(kwargs.pop("max_tokens", self._max_tokens))
+
+        # ★ 長さを変えたいときはここをいじる（または call 側で max_tokens を渡す）
+        max_tokens = int(kwargs.pop("max_tokens", DEFAULT_MAX_TOKENS))
+
         system_prompt = kwargs.pop("system_prompt", None)
 
         payload = messages
@@ -75,9 +81,13 @@ class GPT51AI(LLMAI):
         except BadRequestError as e:  # type: ignore
             raise RuntimeError(f"GPT51AI BadRequestError: {e}") from e
 
-        raw = resp.choices[0].message.content
-        if not raw:
-            raise RuntimeError(f"GPT51AI: empty content: {resp}")
+        # content が空になるケースをケア（finish_reason='length' で起きていた）
+        msg = resp.choices[0].message
+        raw = getattr(msg, "content", None) or ""
+        # text でなく Tool 呼び出しだけ返ってきた場合などに備えたフェイルセーフ
+        if isinstance(raw, list):
+            # content がチャンク配列で来た場合に結合
+            raw = "".join(part.get("text", "") for part in raw if isinstance(part, dict))
 
         usage = self._extract_usage(resp)
         return raw, usage
