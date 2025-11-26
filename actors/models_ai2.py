@@ -91,7 +91,7 @@ class ModelsAI2:
             # ----------------------------------------------
             try:
                 # 各 LLMAI 側の call() は (text, usage_dict_or_None) を返す想定
-                raw, usage = ai.call(messages=messages, mode=mode_key)
+                raw, usage = ai.call(messages=messages)
                 text = raw or ""
 
                 results[name] = {
