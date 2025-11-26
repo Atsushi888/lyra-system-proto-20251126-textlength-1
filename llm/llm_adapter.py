@@ -1,4 +1,3 @@
-# llm/llm_adapter.py
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
@@ -40,7 +39,6 @@ def _split_text_and_usage_from_openai_completion(
                 elif isinstance(content_obj, list):
                     parts: List[str] = []
                     for p in content_obj:
-                        # p.text を優先して取り出す
                         t = getattr(p, "text", None)
                         if t is None and isinstance(p, dict):
                             t = p.get("text")
@@ -97,10 +95,9 @@ def _split_text_and_usage_from_dict(
 def _normalize_max_tokens(kwargs: Dict[str, Any]) -> None:
     """
     OpenAI の新 API では max_tokens ではなく max_completion_tokens を使う。
-    - 呼び出し側が max_tokens を指定してきた場合：
-        * max_completion_tokens が未指定ならコピー
-        * その後 max_tokens キーは削除
-    こうしておけば、gpt-5.1 のように max_tokens を拒否するモデルでも安全。
+    呼び出し側が max_tokens を指定してきた場合:
+      - max_completion_tokens が未指定ならコピー
+      - その後 max_tokens キーは削除
     """
     if "max_completion_tokens" in kwargs:
         kwargs.pop("max_tokens", None)
@@ -124,8 +121,7 @@ class BaseLLMAdapter:
     """
 
     name: str = ""
-    # モデルごとの「推奨トークン長」
-    TARGET_TOKENS: Optional[int] = None
+    TARGET_TOKENS: Optional[int] = None  # モデルごとの推奨トークン長
 
     def call(
         self,
@@ -142,6 +138,7 @@ class BaseLLMAdapter:
 class OpenAIChatAdapter(BaseLLMAdapter):
     """
     OpenAI Chat Completions 用の共通アダプタ。
+
     - max_tokens / max_completion_tokens のどちらでも受け付ける
     - gpt-5.1 の「content が分割パーツ」形式にも対応
     - 必要なら 1 回だけリトライ
@@ -165,16 +162,15 @@ class OpenAIChatAdapter(BaseLLMAdapter):
         messages: List[Dict[str, str]],
         **kwargs: Any,
     ) -> Tuple[str, Optional[Dict[str, Any]]]:
-        if self._client is None:
-            raise RuntimeError(
-                f"{self.name}: OpenAI API キーが設定されていません。"
-            )
 
-        # ★ Lyra 内部用のフラグは API に渡さない
+        if self._client is None:
+            raise RuntimeError(f"{self.name}: OpenAI API キーが設定されていません。")
+
+        # Lyra 内部用キーワードは削除
         for k in ("mode", "judge_mode"):
             kwargs.pop(k, None)
 
-        # 呼び出し側が max_* を指定していない場合、TARGET_TOKENS をデフォルトとして使用
+        # デフォルト max_tokens
         if (
             self.TARGET_TOKENS is not None
             and "max_tokens" not in kwargs
@@ -195,25 +191,15 @@ class OpenAIChatAdapter(BaseLLMAdapter):
                 )
                 text, usage = _split_text_and_usage_from_openai_completion(completion)
 
-                # gpt-5.1 特有：finish_reason == "length" で content が空になるケース
-                choices = getattr(completion, "choices", None) or []
-                finish_reason = (
-                    getattr(choices[0], "finish_reason", "") if choices else ""
-                )
-
-                if (
-                    attempt == 0
-                    and not text.strip()
-                    and finish_reason == "length"
-                ):
-                    # 1回目で「長さ打ち切り + 空」なら、少しだけトークンを増やして再送
+                # ★ gpt-5.1 特有の「空文字成功」を強制吸収
+                if attempt == 0 and not text.strip():
                     if "max_completion_tokens" in kwargs:
                         kwargs["max_completion_tokens"] = int(
                             kwargs["max_completion_tokens"]
-                        ) + 80
+                        ) + 120
                     elif "max_tokens" in kwargs:
-                        kwargs["max_tokens"] = int(kwargs["max_tokens"]) + 80
-                    continue
+                        kwargs["max_tokens"] = int(kwargs["max_tokens"]) + 120
+                    continue  # retry
 
                 return text, usage
 
@@ -235,8 +221,7 @@ class GPT4oAdapter(OpenAIChatAdapter):
 
     def __init__(self) -> None:
         super().__init__(name="gpt4o", model_id="gpt-4o-mini")
-        # 必要なら TARGET_TOKENS を設定（いまは制御しない）
-        self.TARGET_TOKENS = None
+        self.TARGET_TOKENS = None  # 必要なら調整
 
 
 class GPT51Adapter(OpenAIChatAdapter):
@@ -247,8 +232,7 @@ class GPT51Adapter(OpenAIChatAdapter):
 
     def __init__(self) -> None:
         super().__init__(name="gpt51", model_id="gpt-5.1")
-        # 感情豊かだがクドくなりすぎない程度
-        self.TARGET_TOKENS = 220
+        self.TARGET_TOKENS = 220  # 感情豊かだがクドくなりすぎない程度
 
 
 # ============================================================
@@ -258,7 +242,6 @@ class GPT51Adapter(OpenAIChatAdapter):
 OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 HERMES_MODEL_OLD_DEFAULT = os.getenv(
     "OPENROUTER_HERMES_MODEL",
-    # ここは環境変数で上書きされる前提（デフォルトは旧安定版名）
     "nousresearch/hermes-2-pro-mistral",
 )
 
@@ -309,32 +292,24 @@ class HermesBaseAdapter(BaseLLMAdapter):
 
 
 class HermesOldAdapter(HermesBaseAdapter):
-    """
-    旧 Hermes（nousresearch/hermes-2-pro-*）用アダプタ。
-    通常運用はこちらを "hermes" として使う想定。
-    """
+    """旧 Hermes 用"""
 
     def __init__(self) -> None:
         super().__init__(
             name="hermes",
             model_id=HERMES_MODEL_OLD_DEFAULT,
         )
-        # erotic モードでのやり取りにちょうど良い程度
         self.TARGET_TOKENS = 260
 
 
 class HermesNewAdapter(HermesBaseAdapter):
-    """
-    新 Hermes（3/4 系）用アダプタ。
-    当面はテスト用："hermes_new" 名義で扱う。
-    """
+    """新 Hermes 用"""
 
     def __init__(self) -> None:
         super().__init__(
             name="hermes_new",
             model_id="nousresearch/hermes-4-70b",
         )
-        # テスト用途なので少し長めでも許容
         self.TARGET_TOKENS = 320
 
 
@@ -357,7 +332,6 @@ class GrokAdapter(BaseLLMAdapter):
         self.model_id = model_id
         self._endpoint = "https://api.x.ai/v1/chat/completions"
         self._api_key = os.getenv("GROK_API_KEY", "")
-        # GPT より少し長めでもよいくらい
         self.TARGET_TOKENS = 480
 
     def call(
@@ -377,7 +351,6 @@ class GrokAdapter(BaseLLMAdapter):
             "messages": messages,
         }
 
-        # max_tokens 未指定なら TARGET_TOKENS を使う
         if self.TARGET_TOKENS is not None and "max_tokens" not in kwargs:
             kwargs["max_tokens"] = int(self.TARGET_TOKENS)
 
@@ -416,7 +389,6 @@ class GeminiAdapter(BaseLLMAdapter):
             f"{self.model_id}:generateContent"
         )
         self._api_key = os.getenv("GEMINI_API_KEY", "")
-        # Flash らしさは保ちつつ、短すぎない程度
         self.TARGET_TOKENS = 400
 
     def _to_gemini_contents(
@@ -447,7 +419,6 @@ class GeminiAdapter(BaseLLMAdapter):
             "contents": self._to_gemini_contents(messages),
         }
 
-        # generationConfig 未指定なら TARGET_TOKENS を反映
         if self.TARGET_TOKENS is not None and "generationConfig" not in kwargs:
             kwargs["generationConfig"] = {
                 "maxOutputTokens": int(self.TARGET_TOKENS),
@@ -474,5 +445,4 @@ class GeminiAdapter(BaseLLMAdapter):
         except Exception:
             logger.exception("Gemini response parse error")
 
-        # usage 情報は今は無し
         return text, None
