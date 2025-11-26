@@ -19,7 +19,10 @@ def _split_text_and_usage_from_openai_completion(
 ) -> Tuple[str, Optional[Dict[str, Any]]]:
     """
     OpenAI ChatCompletion オブジェクトから text/usage を取り出す。
-    gpt-5.1 のように message.content が「パーツのリスト」になっている形にも対応する。
+    gpt-5.1 のように message.content が
+    - str
+    - list[ContentPart]
+    のどちらでも扱えるようにしている。
     """
     text = ""
     usage_dict: Optional[Dict[str, Any]] = None
@@ -39,11 +42,23 @@ def _split_text_and_usage_from_openai_completion(
                 elif isinstance(content_obj, list):
                     parts: List[str] = []
                     for p in content_obj:
+                        # p.text を優先して取り出す
                         t = getattr(p, "text", None)
                         if t is None and isinstance(p, dict):
+                            # dict 形式なら p["text"] を見る
                             t = p.get("text")
+
+                        # t がオブジェクト（TextBlock 等）の場合は value を試す
+                        if t is not None and not isinstance(t, str):
+                            v = getattr(t, "value", None)
+                            if v is None and isinstance(t, dict):
+                                v = t.get("value")
+                            t = v if isinstance(v, str) else str(t)
+
                         if t is None:
+                            # どうしても取れなければ part 自体を文字列化
                             t = str(p)
+
                         parts.append(t)
                     text = "".join(parts)
 
@@ -191,7 +206,7 @@ class OpenAIChatAdapter(BaseLLMAdapter):
                 )
                 text, usage = _split_text_and_usage_from_openai_completion(completion)
 
-                # ★ gpt-5.1 特有の「空文字成功」を強制吸収
+                # gpt-5.1 特有の「空文字成功」を吸収して再試行
                 if attempt == 0 and not text.strip():
                     if "max_completion_tokens" in kwargs:
                         kwargs["max_completion_tokens"] = int(
@@ -214,10 +229,7 @@ class OpenAIChatAdapter(BaseLLMAdapter):
 
 
 class GPT4oAdapter(OpenAIChatAdapter):
-    """
-    gpt-4o-mini 用アダプタ。
-    （今後 AnswerTalker 側では使わず、別用途で使う想定）
-    """
+    """gpt-4o-mini 用アダプタ。"""
 
     def __init__(self) -> None:
         super().__init__(name="gpt4o", model_id="gpt-4o-mini")
@@ -247,9 +259,7 @@ HERMES_MODEL_OLD_DEFAULT = os.getenv(
 
 
 class HermesBaseAdapter(BaseLLMAdapter):
-    """
-    Hermes 系モデルの共通基底アダプタ。
-    """
+    """Hermes 系モデルの共通基底アダプタ。"""
 
     def __init__(self, name: str, model_id: str) -> None:
         self.name = name
@@ -274,7 +284,6 @@ class HermesBaseAdapter(BaseLLMAdapter):
             "messages": messages,
         }
 
-        # max_tokens 未指定なら TARGET_TOKENS を使う
         if self.TARGET_TOKENS is not None and "max_tokens" not in kwargs:
             kwargs["max_tokens"] = int(self.TARGET_TOKENS)
 
