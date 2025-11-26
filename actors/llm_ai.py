@@ -85,7 +85,7 @@ class LLMAIRegistry:
         from actors.llm_adapters.psyfighter_ai import PsyfighterAI
         from actors.llm_adapters.llama_ai import LlamaAI
 
-        reg = cls()
+        registry = cls()
 
         # メインLLM
         registry.add(GPT51AI(enabled=False))
@@ -104,4 +104,4 @@ class LLMAIRegistry:
         registry.add(PsyfighterAI(enabled=False))
 
         
-        return reg
+        return registry
