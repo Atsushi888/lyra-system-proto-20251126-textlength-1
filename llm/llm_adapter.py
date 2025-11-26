@@ -170,6 +170,10 @@ class OpenAIChatAdapter(BaseLLMAdapter):
                 f"{self.name}: OpenAI API キーが設定されていません。"
             )
 
+        # ★ Lyra 内部用のフラグは API に渡さない
+        for k in ("mode", "judge_mode"):
+            kwargs.pop(k, None)
+
         # 呼び出し側が max_* を指定していない場合、TARGET_TOKENS をデフォルトとして使用
         if (
             self.TARGET_TOKENS is not None
