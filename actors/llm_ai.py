@@ -88,10 +88,10 @@ class LLMAIRegistry:
         registry = cls()
 
         # メインLLM
-        registry.add(GPT51AI(enabled=True))
-        registry.add(GrokAI(enabled=True))
-        registry.add(GeminiAI(enabled=True))
-        
+        registry.add(GPT51AI(enabled=True,  max_tokens=420))
+        registry.add(GrokAI(enabled=True,   max_tokens=380))
+        registry.add(GeminiAI(enabled=True, max_tokens=320))
+
         # Llama（新規）
         registry.add(LlamaAI(enabled=False))
         
