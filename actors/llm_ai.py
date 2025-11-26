@@ -88,12 +88,12 @@ class LLMAIRegistry:
         registry = cls()
 
         # メインLLM
-        registry.add(GPT51AI(enabled=False))
-        registry.add(GrokAI(enabled=False))
-        registry.add(GeminiAI(enabled=False))
+        registry.add(GPT51AI(enabled=True))
+        registry.add(GrokAI(enabled=True))
+        registry.add(GeminiAI(enabled=True))
         
         # Llama（新規）
-        registry.add(LlamaAI(enabled=True))
+        registry.add(LlamaAI(enabled=False))
         
         # Hermes
         registry.add(HermesOldAI(enabled=False))
