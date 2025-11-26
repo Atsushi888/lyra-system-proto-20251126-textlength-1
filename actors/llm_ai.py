@@ -96,7 +96,7 @@ class LLMAIRegistry:
         reg.add(HermesNewAI(enabled=False))
 
         # ===== OpenRouter（新規） =====
-        reg.add(MythoMaxAI(enabled=True))
+        reg.add(MythoMaxAI(enabled=False))
         reg.add(PsyfighterAI(enabled=False))
 
         return reg
