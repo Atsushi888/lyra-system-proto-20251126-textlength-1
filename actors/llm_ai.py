@@ -128,12 +128,17 @@ class LLMAIRegistry:
         registry = cls()
 
         # ここに追加する順番が、UI 上の並び順の目安になる
-        registry.add(GPT51AI())
-        registry.add(GrokAI())
-        registry.add(GeminiAI())
-        registry.add(HermesOldAI())
-        registry.add(HermesNewAI())
-        registry.add(MythoMaxAI())
-        registry.add(PsyfighterAI())
+        # ======= メインLLM（通常回答） =======
+        registry.add(GPT51AI(enabled=False))
+        registry.add(GrokAI(enabled=False))
+        registry.add(GeminiAI(enabled=False))
+    
+        # ======= サブLLM（erotic補助） =======
+        registry.add(HermesOldAI(enabled=False))
+        registry.add(HermesNewAI(enabled=False))
+    
+        # ======= 新規参戦（OpenRouter系） =======
+        registry.add(MythoMaxAI(enabled=True))
+        registry.add(PsyfighterAI(enabled=True))
 
         return registry
