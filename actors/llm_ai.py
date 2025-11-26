@@ -97,6 +97,6 @@ class LLMAIRegistry:
 
         # ===== OpenRouter（新規） =====
         reg.add(MythoMaxAI(enabled=True))
-        reg.add(PsyfighterAI(enabled=True))
+        reg.add(PsyfighterAI(enabled=False))
 
         return reg
