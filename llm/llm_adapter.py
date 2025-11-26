@@ -261,7 +261,13 @@ class HermesBaseAdapter(BaseLLMAdapter):
             json=payload,
             timeout=60,
         )
-        resp.raise_for_status()
+        try:
+            resp.raise_for_status()
+        except requests.HTTPError as e:  # type: ignore
+            raise RuntimeError(
+                f"{self.name}: HTTP {resp.status_code} error: {resp.text[:500]}"
+            ) from e
+
         data = resp.json()
         return _split_text_and_usage_from_dict(data)
 
@@ -315,8 +321,8 @@ class GrokAdapter(BaseLLMAdapter):
         self.model_id = model_id
         self._endpoint = "https://api.x.ai/v1/chat/completions"
         self._api_key = os.getenv("GROK_API_KEY", "")
-        # GPT より少し長めでもよいくらい
-        self.TARGET_TOKENS = 480
+        # GPT より少し長めくらい
+        self.TARGET_TOKENS = 420
 
     def call(
         self,
@@ -347,7 +353,13 @@ class GrokAdapter(BaseLLMAdapter):
             json=payload,
             timeout=60,
         )
-        resp.raise_for_status()
+        try:
+            resp.raise_for_status()
+        except requests.HTTPError as e:  # type: ignore
+            raise RuntimeError(
+                f"{self.name}: HTTP {resp.status_code} error: {resp.text[:500]}"
+            ) from e
+
         data = resp.json()
         return _split_text_and_usage_from_dict(data)
 
@@ -383,12 +395,30 @@ class GeminiAdapter(BaseLLMAdapter):
     ) -> List[Dict[str, Any]]:
         contents: List[Dict[str, Any]] = []
         for m in messages:
-            role = m.get("role", "user")
-            text = m.get("content", "")
+            role_raw = m.get("role", "user")
+            text = (m.get("content", "") or "").strip()
+            if not text:
+                # 空メッセージは送らない（400 の原因になりうる）
+                continue
+
+            if role_raw == "assistant":
+                role = "model"
+            else:
+                # system / user / その他 → すべて user 扱い
+                role = "user"
+
             contents.append(
                 {
-                    "role": "user" if role != "assistant" else "model",
+                    "role": role,
                     "parts": [{"text": text}],
+                }
+            )
+        # それでも空ならダミーを入れておく
+        if not contents:
+            contents.append(
+                {
+                    "role": "user",
+                    "parts": [{"text": " "}],
                 }
             )
         return contents
@@ -405,11 +435,17 @@ class GeminiAdapter(BaseLLMAdapter):
             "contents": self._to_gemini_contents(messages),
         }
 
-        # generationConfig 未指定なら TARGET_TOKENS を反映
-        if self.TARGET_TOKENS is not None and "generationConfig" not in kwargs:
-            kwargs["generationConfig"] = {
-                "maxOutputTokens": int(self.TARGET_TOKENS),
-            }
+        # max_tokens → generationConfig.maxOutputTokens にマップ
+        if "generationConfig" not in kwargs:
+            if "max_tokens" in kwargs:
+                max_tokens = int(kwargs.pop("max_tokens"))
+                kwargs["generationConfig"] = {
+                    "maxOutputTokens": max_tokens,
+                }
+            elif self.TARGET_TOKENS is not None:
+                kwargs["generationConfig"] = {
+                    "maxOutputTokens": int(self.TARGET_TOKENS),
+                }
 
         params.update(kwargs)
 
@@ -419,16 +455,27 @@ class GeminiAdapter(BaseLLMAdapter):
             json=params,
             timeout=60,
         )
-        resp.raise_for_status()
+        try:
+            resp.raise_for_status()
+        except requests.HTTPError as e:  # type: ignore
+            raise RuntimeError(
+                f"{self.name}: HTTP {resp.status_code} error: {resp.text[:500]}"
+            ) from e
+
         data = resp.json()
 
         text = ""
         try:
             cands = data.get("candidates") or []
             if cands:
-                parts = cands[0].get("content", {}).get("parts", [])
-                if parts:
-                    text = parts[0].get("text", "") or ""
+                content = cands[0].get("content") or {}
+                parts = content.get("parts") or []
+                # 最初の text パーツを優先
+                for p in parts:
+                    t = p.get("text")
+                    if t:
+                        text = t
+                        break
         except Exception:
             logger.exception("Gemini response parse error")
 
