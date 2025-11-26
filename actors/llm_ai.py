@@ -45,6 +45,11 @@ class LLMAI(ABC):
     # -------------------------
     @abstractmethod
     def call(self, messages: List[Dict[str, str]], **kwargs: Any):
+        """
+        ModelsAI2 などから呼ばれる入口。
+        max_tokens などの追加パラメータは **kwargs 経由で
+        各サブクラス → adapter へそのまま渡される。
+        """
         raise NotImplementedError
 
 
@@ -88,20 +93,19 @@ class LLMAIRegistry:
         registry = cls()
 
         # メインLLM
-        registry.add(GPT51AI(enabled=True,  max_tokens=420))
-        registry.add(GrokAI(enabled=True,   max_tokens=380))
-        registry.add(GeminiAI(enabled=True, max_tokens=320))
+        registry.add(GPT51AI(enabled=True))
+        registry.add(GrokAI(enabled=True))
+        registry.add(GeminiAI(enabled=True))
 
-        # Llama（新規）
+        # Llama（新規／今はオフ）
         registry.add(LlamaAI(enabled=False))
-        
+
         # Hermes
         registry.add(HermesOldAI(enabled=False))
         registry.add(HermesNewAI(enabled=False))
-        
-        # OpenRouter erotic組
+
+        # OpenRouter erotic組（今は全部オフ）
         registry.add(MythoMaxAI(enabled=False))
         registry.add(PsyfighterAI(enabled=False))
 
-        
         return registry
