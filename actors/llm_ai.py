@@ -104,6 +104,18 @@ class LLMAIRegistry:
     def all(self) -> List[LLMAI]:
         return list(self._models.values())
 
+    # 追加便利メソッド：enabled なものだけ
+    def all_enabled(self) -> List[LLMAI]:
+        return [m for m in self._models.values() if m.enabled]
+
+    # 追加便利メソッド：judge_mode ごとの候補
+    def filter_by_mode(self, judge_mode: str) -> List[LLMAI]:
+        return [
+            m
+            for m in self._models.values()
+            if m.should_answer(judge_mode)
+        ]
+
     # -------------------------------
     # デフォルト構成
     # -------------------------------
@@ -132,11 +144,11 @@ class LLMAIRegistry:
         registry.add(GPT51AI(enabled=False))
         registry.add(GrokAI(enabled=False))
         registry.add(GeminiAI(enabled=False))
-    
+
         # ======= サブLLM（erotic補助） =======
         registry.add(HermesOldAI(enabled=False))
         registry.add(HermesNewAI(enabled=False))
-    
+
         # ======= 新規参戦（OpenRouter系） =======
         registry.add(MythoMaxAI(enabled=True))
         registry.add(PsyfighterAI(enabled=True))
