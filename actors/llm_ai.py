@@ -1,48 +1,41 @@
+# actors/llm_ai.py
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Iterable
+from abc import ABC, abstractmethod
 
+
+# ============================================================
+# ベースクラス：LLMAI
+# ============================================================
 
 @dataclass
-class LLMAI:
+class LLMAI(ABC):
     """
-    1つの LLM エージェント（gpt51 / grok / gemini / hermes / mythomax / psyfighter など）
-    を表すベースクラス。
-
-    - name:   論理名（"gpt51", "mythomax", ...）
-    - family: モデル系統名（"gpt-5.1", "openrouter-mythomax" など）
-    - modes:  参加モード（["all"] or ["normal","erotic","debate"] など）
-    - enabled: そのエージェントを有効にするか
-    - weight: JudgeAI 側での重み付け用ヒント（今後拡張予定）
+    1つの LLM（gpt51 / grok / gemini / hermes / mythomax / psyfighter …）を
+    共通インターフェースで扱うためのベースクラス。
     """
 
+    # 例: "gpt51", "grok", "gemini", "hermes", "mythomax", "psyfighter"
     name: str
+
+    # 例: "gpt-5.1", "grok-2", "gemini-1.5", "hermes-4" などの系列名
     family: str
-    modes: List[str] = field(default_factory=lambda: ["all"])
+
+    # 参加させる judge_mode のリスト
+    # 例: ["normal"], ["erotic"], ["normal", "erotic"], ["all"]
+    modes: List[str] = field(default_factory=lambda: ["normal"])
+
+    # 完全に無効化したいときは False
     enabled: bool = True
-    weight: float = 1.0
 
-    def __init__(
-        self,
-        name: str,
-        family: str,
-        modes: Optional[List[str]] = None,
-        enabled: bool = True,
-        weight: float = 1.0,
-    ) -> None:
-        self.name = name
-        self.family = family
-        self.modes = [m.lower() for m in (modes or ["all"])]
-        self.enabled = bool(enabled)
-        self.weight = float(weight)
-
-    # -------------------------------------------------
-    # 参加可否判定
-    # -------------------------------------------------
+    # --------------------------------------------------------
+    # 参加可否
+    # --------------------------------------------------------
     def should_answer(self, judge_mode: str) -> bool:
         """
-        現在の judge_mode に対して、このエージェントが参加すべきかどうか。
+        このターンの judge_mode に対して、この AI を参加させるかどうか。
         """
         if not self.enabled:
             return False
@@ -50,81 +43,97 @@ class LLMAI:
         if "all" in self.modes:
             return True
 
-        mode_key = (judge_mode or "normal").lower()
-        return mode_key in self.modes
+        mode = (judge_mode or "normal").lower()
+        return mode in [m.lower() for m in self.modes]
 
-    # -------------------------------------------------
-    # 実際の呼び出し（サブクラスで実装）
-    # -------------------------------------------------
+    # --------------------------------------------------------
+    # APIキー有無チェック（必要なものだけオーバーライド）
+    # --------------------------------------------------------
+    def has_api_key(self) -> bool:
+        """
+        必要に応じてサブクラス側でオーバーライドして、
+        環境変数などをチェックする。
+        デフォルトは True（キー不要のローカルモデル等を想定）。
+        """
+        return True
+
+    # --------------------------------------------------------
+    # 実際の呼び出し
+    # --------------------------------------------------------
+    @abstractmethod
     def call(
         self,
         messages: List[Dict[str, str]],
         **kwargs: Any,
-    ):
+    ) -> Any:
         """
-        サブクラスで実装必須。
-        戻り値は (text, usage_dict_or_None) 想定。
+        実際に LLM を呼び出して結果を返す。
+        戻り値は ModelsAI2 側で (text, usage_dict) に正規化されるので、
+        サブクラス側は adapter の戻り値をそのまま返して OK。
         """
         raise NotImplementedError
 
-    # -------------------------------------------------
-    # メタ情報
-    # -------------------------------------------------
-    def get_props(self) -> Dict[str, Any]:
-        return {
-            "name": self.name,
-            "family": self.family,
-            "modes": list(self.modes),
-            "enabled": self.enabled,
-            "weight": self.weight,
-        }
 
+# ============================================================
+# レジストリ：LLMAIRegistry
+# ============================================================
 
-# ===========================================================
-# エージェント生成ファクトリ
-# ===========================================================
-
-def build_default_llm_agents() -> Dict[str, LLMAI]:
+class LLMAIRegistry:
     """
-    Lyra-System 標準の LLM エージェント群を生成する。
+    name -> LLMAI のレジストリ。
 
-    いまのテスト方針：
-      - gpt51 / grok / gemini / hermes(old/new) は「参加しない」
-      - MythoMax / Psyfighter だけ参加
+    - create_default() で、Lyra が標準で使う AI を全部登録。
+    - ModelsAI2 などは registry.all() で一括取得して回す。
     """
 
-    # ここで遅延 import して循環依存を避ける
-    from actors.llm_adapters.gpt51_ai import GPT51AI
-    from actors.llm_adapters.grok_ai import GrokAI
-    from actors.llm_adapters.gemini_ai import GeminiAI
-    from actors.llm_adapters.hermes_old_ai import HermesOldAI
-    from actors.llm_adapters.hermes_new_ai import HermesNewAI
-    from actors.llm_adapters.mythomax_ai import MythoMaxAI
-    from actors.llm_adapters.psyfighter_ai import PsyfighterAI
+    def __init__(self, models: Optional[Iterable[LLMAI]] = None) -> None:
+        self._models: Dict[str, LLMAI] = {}
+        if models is not None:
+            for m in models:
+                self.add(m)
 
-    agents: Dict[str, LLMAI] = {
-        "gpt51": GPT51AI(),
-        "grok": GrokAI(),
-        "gemini": GeminiAI(),
-        "hermes": HermesOldAI(),
-        "hermes_new": HermesNewAI(),
-        "mythomax": MythoMaxAI(),
-        "psyfighter": PsyfighterAI(),
-    }
+    # -------------------------------
+    # 追加・取得
+    # -------------------------------
+    def add(self, ai: LLMAI) -> None:
+        self._models[ai.name] = ai
 
-    # 🔧 現在のデバッグ方針：
-    #   - gpt51 / grok / gemini / hermes(old/new) は一旦「参加しない」
-    #   - MythoMax / Psyfighter だけで挙動を確認する
-    for key in ["gpt51", "grok", "gemini", "hermes", "hermes_new"]:
-        if key in agents:
-            agents[key].enabled = False
+    def get(self, name: str) -> Optional[LLMAI]:
+        return self._models.get(name)
 
-    # MythoMax / Psyfighter はクラス側デフォルト enabled=True のまま
-    return agents
+    def all(self) -> List[LLMAI]:
+        return list(self._models.values())
 
+    # -------------------------------
+    # デフォルト構成
+    # -------------------------------
+    @classmethod
+    def create_default(cls) -> "LLMAIRegistry":
+        """
+        Lyra-System 標準の AI 群を登録したレジストリを生成する。
 
-def get_default_llm_agents() -> Dict[str, LLMAI]:
-    """
-    既存コードから呼びやすいように別名も用意。
-    """
-    return build_default_llm_agents()
+        ※ 循環インポートを避けるため、ここで遅延 import する。
+        """
+        # 基本陣
+        from actors.llm_adapters.gpt51_ai import GPT51AI
+        from actors.llm_adapters.grok_ai import GrokAI
+        from actors.llm_adapters.gemini_ai import GeminiAI
+        from actors.llm_adapters.hermes_old_ai import HermesOldAI
+        from actors.llm_adapters.hermes_new_ai import HermesNewAI
+
+        # 新規えっち担当（OpenRouter）
+        from actors.llm_adapters.mythomax_ai import MythoMaxAI
+        from actors.llm_adapters.psyfighter_ai import PsyfighterAI
+
+        registry = cls()
+
+        # ここに追加する順番が、UI 上の並び順の目安になる
+        registry.add(GPT51AI())
+        registry.add(GrokAI())
+        registry.add(GeminiAI())
+        registry.add(HermesOldAI())
+        registry.add(HermesNewAI())
+        registry.add(MythoMaxAI())
+        registry.add(PsyfighterAI())
+
+        return registry
