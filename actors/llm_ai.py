@@ -83,20 +83,25 @@ class LLMAIRegistry:
         from actors.llm_adapters.hermes_new_ai import HermesNewAI
         from actors.llm_adapters.mythomax_ai import MythoMaxAI
         from actors.llm_adapters.psyfighter_ai import PsyfighterAI
+        from actors.llm_adapters.llama_ai import LlamaAI
 
         reg = cls()
 
-        # ===== メイン LLM =====
-        reg.add(GPT51AI(enabled=False))
-        reg.add(GrokAI(enabled=False))
-        reg.add(GeminiAI(enabled=False))
+        # メインLLM
+        registry.add(GPT51AI(enabled=False))
+        registry.add(GrokAI(enabled=False))
+        registry.add(GeminiAI(enabled=False))
+        
+        # Llama（新規）
+        registry.add(LlamaAI(enabled=True))
+        
+        # Hermes
+        registry.add(HermesOldAI(enabled=False))
+        registry.add(HermesNewAI(enabled=False))
+        
+        # OpenRouter erotic組
+        registry.add(MythoMaxAI(enabled=False))
+        registry.add(PsyfighterAI(enabled=False))
 
-        # ===== 補助（erotic） =====
-        reg.add(HermesOldAI(enabled=False))
-        reg.add(HermesNewAI(enabled=False))
-
-        # ===== OpenRouter（新規） =====
-        reg.add(MythoMaxAI(enabled=False))
-        reg.add(PsyfighterAI(enabled=False))
-
+        
         return reg
