@@ -275,15 +275,10 @@ class GPT4oAdapter(OpenAIChatAdapter):
 
 
 class GPT51Adapter(OpenAIChatAdapter):
-    """
-    gpt-5.1 用アダプタ。
-    出力が長くなりがちなので、やや短めの max_completion_tokens をデフォルトにする。
-    """
-
     def __init__(self) -> None:
         super().__init__(name="gpt51", model_id="gpt-5.1")
-        self.TARGET_TOKENS = 220
-
+        # 当面は OpenAI デフォルトに任せる（上限を絞らない）
+        self.TARGET_TOKENS = None
 
 # ============================================================
 # OpenRouter（Hermes）Adapters：旧版／新版
